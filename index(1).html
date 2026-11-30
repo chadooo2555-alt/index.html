@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ผู้ช่วย AI</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14121c;--sf:#1f1c2b;--ln:#2f2a40;--ink:#ece8f4;--mut:#9a93ad;--acc:#7ee0c3}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:16px/1.6 'IBM Plex Sans Thai',sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:6px 10px;cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc)}
+header{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--ln)}
+header b{flex:1;font-weight:600}
+#modes{display:flex;gap:6px;padding:8px 10px;overflow-x:auto}
+#modes button{white-space:nowrap;border-radius:20px}#modes .on{background:var(--acc);color:#14121c;border-color:var(--acc)}
+#log{flex:1;overflow-y:auto;padding:10px 12px}
+.m{max-width:760px;margin:0 auto 14px}.u{text-align:right}.u .t{display:inline-block;background:var(--sf);border-radius:16px 16px 4px 16px;padding:8px 12px;text-align:left}
+.t{white-space:pre-wrap;word-wrap:break-word}.t img,.t video{max-width:100%;border-radius:12px;margin-top:6px}
+.cb{background:#0d0c13;border:1px solid var(--ln);border-radius:10px;margin:8px 0;white-space:normal}
+.cb .h{display:flex;gap:6px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--ln);color:var(--mut);font-size:13px}.cb .h span{flex:1}
+.cb pre{margin:0;padding:10px;overflow-x:auto;font:13px/1.5 ui-monospace,monospace;max-height:340px}
+.ab{display:flex;gap:6px;margin-top:4px}.ab button{font-size:13px;padding:2px 8px;color:var(--mut)}
+#bar{border-top:1px solid var(--ln);padding:8px 10px}#att{color:var(--mut);font-size:13px}
+#row{display:flex;gap:6px;align-items:flex-end;max-width:760px;margin:0 auto}
+#in{flex:1;resize:none;max-height:140px;background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding:8px 12px}
+#send{background:var(--acc);color:#14121c;border-color:var(--acc);font-weight:600}
+.rec{background:#e05f7a!important}
+dialog{background:var(--sf);color:var(--ink);border:1px solid var(--ln);border-radius:14px;width:min(92vw,520px)}
+dialog input,dialog textarea,dialog select{width:100%;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:6px;margin:4px 0 10px}
+#chats div{display:flex;gap:6px;margin-bottom:6px}#chats div button:first-child{flex:1;text-align:left}
+.gate{position:fixed;inset:0;background:var(--bg);display:grid;place-items:center;text-align:center;z-index:9;padding:20px}
+#mems div{display:flex;gap:6px;margin-bottom:6px}#mems span{flex:1}
+.th{color:var(--mut);font-size:14px;margin-bottom:6px;border-left:2px solid var(--ln);padding-left:8px}.th summary{cursor:pointer}
+</style></head><body>
+<header><button id="bList" aria-label="รายการแชต">☰</button><b id="ttl">แชตใหม่</b><button id="bNew">+ แชตใหม่</button><button id="bSet" aria-label="ความจำ">🧠</button></header>
+<div id="modes"></div>
+<div id="log"></div>
+<div id="bar"><div id="att"></div><div id="row">
+<button id="bFile" aria-label="แนบไฟล์">📎</button><input id="file" type="file" multiple hidden>
+<textarea id="in" rows="1" placeholder="พิมพ์ข้อความ หรือขอให้วาดรูป"></textarea>
+<button id="bMic" aria-label="พิมพ์ด้วยเสียง">🎤</button><button id="send">ส่ง</button></div></div>
+<dialog id="dSet"><h3>ความจำส่วนกลาง</h3><p style="color:var(--mut)">AI จดสิ่งเหล่านี้ไว้ ทุกแชตดึงไปใช้ได้</p><div id="mems"></div><button onclick="dSet.close()">ปิด</button></dialog>
+<dialog id="dList"><h3>แชตทั้งหมด</h3><div id="chats"></div><button onclick="dList.close()">ปิด</button></dialog>
+<script>
+const MAIN_URL='https://suphasan887-beep.github.io/index.html/',SB_URL='https://ztkqtvdllpzjsvlqxzni.supabase.co',SB_KEY='sb_publishable_BkDeJmZYwMys8OP4eMkpVQ_F6hrJ35t',TK='main_access_token';
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MODES={chat:'คุยเล่น',code:'โค้ดเน้นๆ',deep:'วิเคราะห์เชิงลึก',img:'เจนรูป'};
+let tok,db,cur=null,msgs=[],mode='chat',att=[],busy=false;
+const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch(e){return 0}};
+function gate(){document.body.insertAdjacentHTML('beforeend',`<div class="gate"><div><h2>เข้าจากหน้าหลักเท่านั้น</h2><p>กลับไปหน้าหลักแล้วกดเข้ามาใหม่</p><button onclick="location.replace(MAIN_URL)">กลับหน้าหลัก</button></div></div>`)}
+(async()=>{let t=new URLSearchParams(location.hash.slice(1)).get('at');
+ if(t){try{sessionStorage.setItem(TK,t)}catch(e){}history.replaceState(null,'',location.pathname)}else{try{t=sessionStorage.getItem(TK)}catch(e){}}
+ if(!t||jwtExp(t)<Date.now()+5000)return gate();tok=t;
+ db=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:'Bearer '+t}}});
+ const{data,error}=await db.auth.getUser(t);if(error||!data.user)return gate();
+ const{data:c}=await db.from('ai_chats').select('id').order('created_at',{ascending:false}).limit(1);c?.[0]?openChat(c[0].id):newChat()})();
+function newChat(){cur=null;msgs=[];$('#ttl').textContent='แชตใหม่';draw()}
+async function openChat(id){cur=id;const[{data:c},{data:m}]=await Promise.all([db.from('ai_chats').select('title').eq('id',id).single(),db.from('ai_messages').select('role,content,media_note,thinking').eq('chat_id',id).order('id')]);
+ $('#ttl').textContent=c?.title||'แชต';msgs=(m||[]).map(x=>({r:x.role,t:x.content,mediaNote:x.media_note,th:x.thinking}));draw()}
+function draw(){$('#log').innerHTML='';msgs.forEach(addMsg);$('#modes').innerHTML=Object.entries(MODES).map(([k,v])=>`<button data-m="${k}" class="${k===mode?'on':''}">${v}</button>`).join('')}
+function fmt(txt){const parts=txt.split(/```(\w*)\n?([\s\S]*?)```/g);let h='';
+ for(let i=0;i<parts.length;i+=3){h+=esc(parts[i]).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\[IMG:\s*([^\]]+)\]/g,(_,p)=>`<img alt="${esc(p)}" loading="lazy" src="https://image.pollinations.ai/prompt/${encodeURIComponent(p)}?width=1024&height=1024&model=flux&nologo=true">`).replace(/\[MEM:[^\]]+\]/g,'<i style="color:var(--mut)">🧠 จำไว้แล้ว</i>');
+  if(i+2<parts.length){const lang=parts[i+1]||'txt',code=parts[i+2].replace(/\n$/,''),n=code.split('\n').length,fn=(code.match(/file:\s*([\w.\-]+)/)||[])[1]||'code.'+({javascript:'js',python:'py',html:'html',css:'css',json:'json',bash:'sh',typescript:'ts'}[lang]||'txt');
+   h+=`<div class="cb"><div class="h"><span>${esc(lang)} · ${n} บรรทัด${n>=50?' · แพ็กเป็นไฟล์':''}</span><button data-cp>คัดลอก</button><button data-dl="${esc(fn)}">⬇ ${esc(fn)}</button></div><pre${n>=50?' hidden':''}>${esc(code)}</pre>${n>=50?'<button data-sh style="margin:6px">ดูโค้ด</button>':''}</div>`}}return h}
+function addMsg(m){const d=document.createElement('div');d.className='m '+(m.r==='user'?'u':'a');
+ const med=(m.media?(m.media.startsWith('data:video')?`<video src="${m.media}" controls></video>`:`<img src="${m.media}">`):'')+(m.mediaNote?`<div style="color:var(--mut)">${esc(m.mediaNote)}</div>`:'');
+ d.innerHTML=(m.th?`<details class="th"><summary>ดูขั้นตอนการคิด</summary><div class="t">${esc(m.th)}</div></details>`:'')+`<div class="t">${fmt(m.t)}${med}</div>`+(m.r==='user'?'':`<div class="ab"><button data-tts>🔊 อ่าน</button><button data-cpa>คัดลอกทั้งหมด</button></div>`);d._m=m;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
+async function send(){const t=$('#in').value.trim();if(busy||(!t&&!att.length))return;
+ if(jwtExp(tok)<Date.now()+5000){gate();return}
+ busy=true;$('#in').value='';const a=att;att=[];$('#att').textContent='';
+ const img=a.find(f=>f.url&&/^data:(image|video)/.test(f.url)),um={r:'user',t:t||'(ไฟล์แนบ)',media:img?.url,mediaNote:a.length?'📎 '+a.map(f=>f.name).join(', '):''};msgs.push(um);addMsg(um);const box=addMsg({r:'model',t:(mode==='deep'||mode==='code')?'กำลังวางแผน ร่าง และตรวจทาน... อาจใช้ 20–60 วินาที':'กำลังคิด...'});
+ try{const r=await fetch(SB_URL+'/functions/v1/ai-chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok,apikey:SB_KEY},
+   body:JSON.stringify({chat_id:cur,text:t,mode,files:a.map(f=>f.text!=null?{name:f.name,text:f.text}:{name:f.name,mime:f.mime,data:f.b64})})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
+  if(!cur){cur=j.chat_id;$('#ttl').textContent=(t||'สื่อ').slice(0,30)}
+  const am={r:'model',t:j.reply,th:j.thinking};msgs.push(am);box.remove();addMsg(am)}
+ catch(e){box.querySelector('.t').textContent='ไม่สำเร็จ: '+e.message}busy=false}
+$('#send').onclick=send;$('#in').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&innerWidth>700){e.preventDefault();send()}};
+$('#bNew').onclick=newChat;$('#bFile').onclick=()=>$('#file').click();
+const loadJs=u=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${u}"]`))return ok();const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>no(new Error('โหลดตัวอ่านไฟล์ไม่ได้'));document.head.appendChild(e)});
+const rdAs=(f,how)=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r['readAs'+how](f)});
+const INLINE=/^(image|video|audio)\/|^application\/pdf$/;
+async function readFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();
+ if(INLINE.test(f.type)||ext==='pdf'){const url=await rdAs(f,'DataURL');return{name:f.name,url,mime:f.type||'application/pdf',b64:url.split(',')[1],size:f.size}}
+ if(ext==='docx'){await loadJs('https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js');return{name:f.name,text:(await mammoth.extractRawText({arrayBuffer:await rdAs(f,'ArrayBuffer')})).value}}
+ if(['xlsx','xls','ods'].includes(ext)){await loadJs('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');const wb=XLSX.read(await rdAs(f,'ArrayBuffer'));
+  return{name:f.name,text:wb.SheetNames.map(n=>'## ชีต '+n+'\n'+XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n\n')}}
+ const txt=await rdAs(f,'Text');if(/\u0000/.test(txt.slice(0,2000)))throw new Error(f.name+' เป็นไฟล์ชนิดที่อ่านไม่ได้');return{name:f.name,text:txt}}
+$('#file').onchange=async e=>{const fs=[...e.target.files];e.target.value='';
+ for(const f of fs){try{const r=await readFile(f);const tot=att.reduce((s,x)=>s+(x.size||0),0)+(r.size||0);
+  if(tot>15e6){$('#att').textContent='ไฟล์รูป วิดีโอ PDF รวมกันต้องไม่เกิน 15 MB';continue}att.push(r)}catch(err){alert(err.message)}}
+ $('#att').innerHTML=att.map((f,i)=>`${f.text!=null?'📄':'📎'} ${esc(f.name)} <button data-rm="${i}" style="padding:0 6px">✕</button>`).join(' ')};
+$('#att').onclick=e=>{const i=e.target.dataset.rm;if(i!=null){att.splice(+i,1);$('#file').onchange({target:{files:[],value:''}})}};
+$('#modes').onclick=e=>{const b=e.target.closest('[data-m]');if(b){mode=b.dataset.m;draw()}};
+$('#log').onclick=e=>{const b=e.target,cb=b.closest('.cb'),m=b.closest('.m');
+ if(b.dataset.cp!==undefined){navigator.clipboard.writeText(cb.querySelector('pre').textContent);b.textContent='คัดลอกแล้ว'}
+ if(b.dataset.dl){const x=document.createElement('a');x.href=URL.createObjectURL(new Blob([cb.querySelector('pre').textContent]));x.download=b.dataset.dl;x.click()}
+ if(b.dataset.sh!==undefined){const p=cb.querySelector('pre');p.hidden=!p.hidden;b.textContent=p.hidden?'ดูโค้ด':'ซ่อนโค้ด'}
+ if(b.dataset.cpa!==undefined){navigator.clipboard.writeText(m._m.t);b.textContent='คัดลอกแล้ว'}
+ if(b.dataset.tts!==undefined){if(speechSynthesis.speaking){speechSynthesis.cancel();return}
+  const u=new SpeechSynthesisUtterance(m._m.t.replace(/```[\s\S]*?```/g,' (โค้ด) ').replace(/\[(IMG|MEM):[^\]]+\]/g,''));u.lang='th-TH';speechSynthesis.speak(u)}};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec;
+$('#bMic').onclick=()=>{if(!SR)return alert('เบราว์เซอร์นี้ไม่รองรับพิมพ์ด้วยเสียง ลองใช้ Chrome');
+ if(rec){rec.stop();return}rec=new SR();rec.lang='th-TH';rec.interimResults=true;const base=$('#in').value;
+ rec.onresult=e=>{$('#in').value=base+[...e.results].map(r=>r[0].transcript).join('')};rec.onend=()=>{rec=null;$('#bMic').classList.remove('rec')};rec.start();$('#bMic').classList.add('rec')};
+async function showMems(){const{data}=await db.from('ai_memory').select('id,content').order('created_at');
+ $('#mems').innerHTML=(data||[]).map(m=>`<div><span>${esc(m.content)}</span><button data-dm="${m.id}">ลบ</button></div>`).join('')||'<p>ยังไม่มีความจำ</p>'}
+$('#bSet').onclick=()=>{showMems();dSet.showModal()};
+$('#mems').onclick=async e=>{const id=e.target.dataset.dm;if(id){await db.from('ai_memory').delete().eq('id',id);showMems()}};
+async function showChats(){const{data}=await db.from('ai_chats').select('id,title').order('created_at',{ascending:false});
+ $('#chats').innerHTML=(data||[]).map(c=>`<div><button data-o="${c.id}">${esc(c.title)}</button><button data-x="${c.id}">ลบ</button></div>`).join('')||'<p>ยังไม่มีแชต</p>'}
+$('#bList').onclick=()=>{showChats();dList.showModal()};
+$('#chats').onclick=async e=>{const o=e.target.dataset.o,x=e.target.dataset.x;if(o){openChat(o);dList.close()}
+ if(x&&confirm('ลบแชตนี้?')){await db.from('ai_chats').delete().eq('id',x);if(x===cur)newChat();showChats()}};
+</script></body></html>
